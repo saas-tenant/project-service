@@ -1,4 +1,3 @@
-
 package handler
 
 import (
@@ -14,11 +13,33 @@ type ProjectHandler struct {
 	service *service.ProjectService
 }
 
+type CreateProjectRequest struct {
+	Name        string `json:"name" binding:"required"`
+	Description string `json:"description"`
+}
+
+type ProjectResponse struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
 func NewProjectHandler(s *service.ProjectService) *ProjectHandler {
 	return &ProjectHandler{service: s}
 }
 
-// POST /api/v1/projects
+// Create godoc
+// @Summary      Create a project
+// @Description  Creates a new project for the authenticated tenant
+// @Tags         projects
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        request  body      CreateProjectRequest  true  "Project payload"
+// @Success      201      {object}  ProjectResponse
+// @Failure      400      {object}  ErrorResponse
+// @Failure      401      {object}  ErrorResponse
+// @Router       /projects [post]
 func (h *ProjectHandler) Create(c *gin.Context) {
 	var input model.CreateProjectInput
 
@@ -46,7 +67,15 @@ func (h *ProjectHandler) Create(c *gin.Context) {
 	c.JSON(http.StatusCreated, project)
 }
 
-// GET /api/v1/projects
+// FindAll godoc
+// @Summary      List projects
+// @Description  Returns all projects accessible to the authenticated tenant
+// @Tags         projects
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200      {array}   ProjectResponse
+// @Failure      401      {object}  ErrorResponse
+// @Router       /projects [get]
 func (h *ProjectHandler) FindAll(c *gin.Context) {
 	tenantID := c.GetString(middleware.TenantContextKey)
 

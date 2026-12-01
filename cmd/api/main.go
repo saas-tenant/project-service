@@ -7,6 +7,9 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	_ "github.com/saas-tenant/project-service/docs"
+	swaggerFiles "github.com/swaggo/files"
+	ginSwagger "github.com/swaggo/gin-swagger"
 
 	"github.com/saas-tenant/project-service/internal/cache"
 	"github.com/saas-tenant/project-service/internal/config"
@@ -16,8 +19,19 @@ import (
 	"github.com/saas-tenant/project-service/internal/middleware"
 	"github.com/saas-tenant/project-service/internal/repository"
 	"github.com/saas-tenant/project-service/internal/service"
+	"github.com/saas-tenant/project-service/internal/storage"
 )
 
+// @title           Project Service API
+// @version         1.0
+// @description     API for managing projects and files in the SaaS tenant project service.
+// @host            localhost:8080
+// @BasePath        /api/v1
+//
+// @securityDefinitions.apikey BearerAuth
+// @in              header
+// @name            Authorization
+// @description     Internal JWT token (e.g. "Bearer <token>")
 func main() {
 	// 1. Load application configuration.
 	cfg := config.Load()
@@ -44,6 +58,20 @@ func main() {
 
 	log.Println("Connected to Redis")
 
+	// 2. Connect to MinIO.
+	minioStorage, err := storage.NewMinIOStorage(
+		cfg.MinIOEndpoint,
+		cfg.MinIOAccessKey,
+		cfg.MinIOSecretKey,
+		cfg.MinIOBucket,
+		cfg.MinIOUseSSL,
+	)
+	if err != nil {
+		log.Fatalf("Failed to initialize MinIO: %v", err)
+	}
+
+	log.Println("Connected to MinIO")
+
 	// 3. Connect to RabbitMQ.
 
 	publisher, err := events.NewRabbitMQPublisher(cfg.RabbitMQURL)
@@ -63,6 +91,9 @@ func main() {
 	)
 	projectHandler := handler.NewProjectHandler(projectService)
 
+	// 2. Initialize handlers
+	fileHandler := handler.NewFileHandler(minioStorage)
+
 	// 4. Initialize JWT authentication middleware.
 	jwtMiddleware, err := middleware.RequireInternalJWT(
 		cfg.InternalJWTPublicKeyPath,
@@ -73,6 +104,8 @@ func main() {
 
 	// 5. Initialize Gin router.
 	router := gin.Default()
+
+	router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	// 6. Public health endpoints.
 	router.GET("/health", func(c *gin.Context) {
@@ -123,19 +156,33 @@ func main() {
 	})
 
 	// 7. API v1 routes.
+
 	v1 := router.Group("/api/v1")
 	{
+		// ShowAccount godoc
 		projects := v1.Group("/projects")
-
 		// All project routes require a valid internal JWT.
 		projects.Use(jwtMiddleware)
-
 		{
+
+			// ShowAccount godoc
 			projects.POST("", projectHandler.Create)
+			// ShowAccount godoc
 			projects.GET("", projectHandler.FindAll)
 		}
+		// ShowAccount godoc
+		files := v1.Group("/files")
+		// All file routes require a valid internal JWT.
+		files.Use(jwtMiddleware)
+		{
+			files.GET("", fileHandler.List)
+			files.POST("/upload", fileHandler.Upload)
+			files.GET("/download", fileHandler.Download)
+			// Adjust or add methods to match handler.FileHandler, e.g.:
+			// files.GET("/:id", fileHandler.Get)
+			// files.DELETE("/:id", fileHandler.Delete)
+		}
 	}
-
 	// 8. Start HTTP server.
 	log.Printf("Project service listening on port %s", cfg.AppPort)
 
